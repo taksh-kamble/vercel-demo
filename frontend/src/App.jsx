@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { CloudUpload, ShieldCheck, XCircle, QrCode } from "lucide-react";
 
 function App() {
@@ -7,6 +7,16 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
+
+  // ✅ Correct ref declaration
+  const resultRef = useRef(null);
+
+  // Auto-scroll when new result is displayed
+  useEffect(() => {
+    if (result && resultRef.current) {
+      resultRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [result]);
 
   const handleFileChange = (e) => {
     const uploadedFile = e.target.files?.[0];
@@ -31,10 +41,7 @@ function App() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!file) {
-      setError("Please upload a certificate image.");
-      return;
-    }
+    if (!file) return setError("Please upload a certificate.");
 
     setLoading(true);
     setError(null);
@@ -50,7 +57,6 @@ function App() {
       });
 
       if (!res.ok) throw new Error("Failed to extract data");
-
       const data = await res.json();
       setResult(data);
     } catch (err) {
@@ -62,18 +68,17 @@ function App() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-indigo-50 flex flex-col items-center p-6">
-      {/* Header */}
       <header className="text-center mb-10">
         <h1 className="text-4xl font-extrabold text-gray-800 tracking-tight">
-          Certificate Authenticity <span className="text-indigo-600">Verifier</span>
+          Certificate Authenticity{" "}
+          <span className="text-indigo-600">Verifier</span>
         </h1>
         <p className="mt-3 text-gray-600 max-w-xl mx-auto">
-          Upload your certificate to check its authenticity using OCR +
-          Database Validation.
+          Upload your certificate to check authenticity using OCR + DB + Forgery
+          check.
         </p>
       </header>
 
-      {/* Upload Box */}
       <form
         onSubmit={handleSubmit}
         onDragOver={(e) => e.preventDefault()}
@@ -106,7 +111,6 @@ function App() {
           </div>
         )}
 
-        {/* Submit Button */}
         <button
           type="submit"
           disabled={loading || !file}
@@ -114,38 +118,48 @@ function App() {
         >
           {loading ? "Processing..." : "Upload & Verify"}
         </button>
+
+        {/* ✅ Loader Spinner */}
+        {loading && (
+          <div className="mt-6 flex justify-center">
+            <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+          </div>
+        )}
       </form>
 
-      {/* Error */}
       {error && (
         <div className="mt-6 bg-red-50 text-red-600 px-4 py-3 rounded-lg shadow w-full max-w-2xl text-center">
           ❌ {error}
         </div>
       )}
 
-      {/* Result Section */}
       {result && (
-        <div className="mt-10 bg-white shadow-lg rounded-2xl p-6 w-full max-w-3xl">
-          {/* Extracted Data */}
+        <div
+          ref={resultRef}
+          className="mt-10 bg-white shadow-lg rounded-2xl p-6 w-full max-w-3xl"
+        >
           <h2 className="text-xl font-semibold mb-3 text-gray-800 flex items-center gap-2">
             Extracted Data
           </h2>
           <div className="overflow-x-auto border rounded-lg">
             <table className="w-full text-sm border-collapse">
               <tbody>
-                {Object.entries(result.extracted_data || {}).map(([key, value]) => (
-                  <tr key={key} className="border-b last:border-none">
-                    <td className="py-2 px-3 font-medium text-gray-600 capitalize bg-gray-50">
-                      {key}
-                    </td>
-                    <td className="py-2 px-3 text-gray-800">{value || "N/A"}</td>
-                  </tr>
-                ))}
+                {Object.entries(result.extracted_data || {}).map(
+                  ([key, value]) => (
+                    <tr key={key} className="border-b last:border-none">
+                      <td className="py-2 px-3 font-medium text-gray-600 capitalize bg-gray-50">
+                        {key}
+                      </td>
+                      <td className="py-2 px-3 text-gray-800">
+                        {value || "N/A"}
+                      </td>
+                    </tr>
+                  )
+                )}
               </tbody>
             </table>
           </div>
 
-          {/* DB Validation */}
           <h2 className="text-xl font-semibold my-4 text-gray-800 flex items-center gap-2">
             Verification Result
           </h2>
@@ -159,21 +173,51 @@ function App() {
             </div>
           )}
 
-          {/* QR Demo */}
-          {result.db_result?.valid && (
-            <div className="mt-6 p-4 border rounded-lg flex items-center gap-4">
-              <QrCode className="w-10 h-10 text-indigo-600" />
-              <div>
-                <p className="font-medium text-gray-800">
-                  QR Code for Quick Verification
-                </p>
-                <p className="text-sm text-gray-500">
-                  (In real certificates, this QR will be printed for instant
-                  scanning & validation.)
-                </p>
+          
+
+          {result.forgery_assessment_gemini && (
+            <div className="mt-6 bg-white border rounded-lg p-4 shadow">
+              <h2 className="text-xl font-semibold mb-3 text-gray-800">
+                Ai Forgery Assessment
+              </h2>
+
+              <div className="mb-2">
+                <span className="font-medium">Overall Verdict:</span>{" "}
+                <span
+                  className={
+                    result.forgery_assessment_gemini.overall_verdict ===
+                    "likely_forged"
+                      ? "text-red-600"
+                      : "text-green-600"
+                  }
+                >
+                  {result.forgery_assessment_gemini.overall_verdict.replaceAll(
+                    "_",
+                    " "
+                  )}
+                </span>
               </div>
+
+              <h3 className="font-medium mt-2 mb-1">Scores:</h3>
+              <ul className="list-disc list-inside text-gray-700">
+                {Object.entries(
+                  result.forgery_assessment_gemini.scores
+                ).map(([key, value]) => (
+                  <li key={key}>
+                    {key.replaceAll("_", " ")}: {(value * 100).toFixed(0)}%
+                  </li>
+                ))}
+              </ul>
+
+              {result.forgery_assessment_gemini.explanation && (
+                <div className="mt-2 text-gray-600">
+                  <span className="font-medium">Explanation:</span>{" "}
+                  {result.forgery_assessment_gemini.explanation}
+                </div>
+              )}
             </div>
           )}
+
         </div>
       )}
     </div>
